@@ -1,0 +1,2 @@
+fixed:
+  - Use the metric of the configured balancing mode when checking whether a guest still resides on the most loaded node. Previously the `used` metric was used regardless of the mode, so balancing in `assigned` mode proposed no migrations or oscillating ones whenever the node with the highest assignment differed from the node with the highest usage. [#149]
