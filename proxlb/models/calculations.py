@@ -382,6 +382,37 @@ class Calculations:
         logger.debug("Finished: relocate_guests_on_maintenance_nodes.")
 
     @staticmethod
+    def get_most_loaded_node(proxlb_data: ProxLbData) -> ProxLbData.Node:
+        """
+        Returns the node with the highest load for the configured balancing
+        method and mode.
+
+        The metric must match the one that get_balanciness and get_most_free_node
+        use for the configured mode. Otherwise the decision to balance, the
+        selection of the target node and the check whether a guest still resides
+        on the most loaded node would be based on different values.
+
+        Args:
+            proxlb_data (ProxLbData): The data holding all content of all objects.
+        Returns:
+            ProxLbData.Node: The node with the highest load for method and mode.
+        """
+        method = proxlb_data.meta.balancing.method
+        mode = proxlb_data.meta.balancing.mode
+
+        if mode == BalancingMode.Assigned:
+            return max(proxlb_data.nodes.values(), key=lambda x: x.metric(method).assigned_percent)
+
+        elif mode == BalancingMode.Used:
+            return max(proxlb_data.nodes.values(), key=lambda x: x.metric(method).used_percent)
+
+        elif mode == BalancingMode.Psi:
+            return max(proxlb_data.nodes.values(), key=lambda x: x.metric(method).pressure_full_spikes_percent)
+
+        else:
+            assert_never(mode)
+
+    @staticmethod
     def relocate_guests(proxlb_data: ProxLbData) -> None:
         """
         Relocates guests within the provided data structure to ensure affinity groups are
@@ -458,7 +489,7 @@ class Calculations:
                     source_node = proxlb_data.guests[guest_name].node_current
                     method = proxlb_data.meta.balancing.method
                     mode = proxlb_data.meta.balancing.mode
-                    highest_node = max(proxlb_data.nodes.values(), key=lambda n: n.metric(method).used_percent)
+                    highest_node = Calculations.get_most_loaded_node(proxlb_data)
 
                     if highest_node.name != source_node:
                         violates_anti_affinity = not Calculations.validate_current_anti_affinity(proxlb_data, guest_name)
