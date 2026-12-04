@@ -131,32 +131,37 @@ def _build_stacking_scenario() -> ProxLbData:
 
       Node A: 90%  (9.0 / 10 GB)  -- source, heavily loaded
       Node B:  5%  (0.5 / 10 GB)  -- initial target, most free
-      Node C: 30%  (3.0 / 10 GB)  -- mid-range
+      Node C: 20%  (2.0 / 10 GB)  -- mid-range
 
     Guests on Node A (sorted smaller-first):
-      g-small:  3.5 GB  (moves first)
-      g-large:  4.5 GB  (moves second)
+      g-small:  2.0 GB  (moves first)
+      g-large:  2.5 GB  (moves second)
 
     Without the fix (stale target):
-      Both go to B -> B = 85%, A = 10%. Spread: 75%.
+      Both go to B -> B = 50%, A = 45%, C = 20%. Spread: 30%.
 
     With the fix (recalculated target):
-      g-small -> B (5%):  B = 40%, A = 55%
-      g-large -> C (30%): C = 75%, A = 10%
-      Spread: 75 - 10 = 65%, but no node hit 85%.
+      g-small -> B (5%):  B = 25%, A = 70%  (B is now above C)
+      g-large -> C (20%): C = 45%, A = 45%
+      Spread: 45 - 25 = 20%.
+
+    The guest sizes are chosen so that both moves lower the peak load of the
+    cluster (90% -> 70% -> 45%). Otherwise validate_balance_improvement would
+    reject the second move and the recalculated target could not be observed
+    here; the rejection itself is covered in test_calculations_spread_check.py.
     """
     nodes = {
         "node-A": _make_node("node-A", total_gb=10.0, used_gb=9.0),
         "node-B": _make_node("node-B", total_gb=10.0, used_gb=0.5),
-        "node-C": _make_node("node-C", total_gb=10.0, used_gb=3.0),
+        "node-C": _make_node("node-C", total_gb=10.0, used_gb=2.0),
     }
     guests = {
-        "g-small": _make_guest("g-small", "node-A", memory_gb=3.5, guest_id=101),
-        "g-large": _make_guest("g-large", "node-A", memory_gb=4.5, guest_id=102),
+        "g-small": _make_guest("g-small", "node-A", memory_gb=2.0, guest_id=101),
+        "g-large": _make_guest("g-large", "node-A", memory_gb=2.5, guest_id=102),
     }
     affinity = {
-        "g-small": _make_affinity_group("g-small", memory_gb=3.5),
-        "g-large": _make_affinity_group("g-large", memory_gb=4.5),
+        "g-small": _make_affinity_group("g-small", memory_gb=2.0),
+        "g-large": _make_affinity_group("g-large", memory_gb=2.5),
     }
 
     return ProxLbData(
@@ -206,9 +211,9 @@ def test_target_node_is_recalculated_between_migrations() -> None:
 
 def test_no_node_overloaded_beyond_source() -> None:
     """
-    Without the fix, stacking all guests on node-B would push it to 85%,
-    nearly as bad as the original source (90%). The fix must prevent any
-    target node from exceeding the original source load.
+    Without the fix, stacking all guests on node-B would push it well above
+    the other nodes. The fix must prevent any target node from exceeding the
+    original source load.
     """
     proxlb_data = _build_stacking_scenario()
 

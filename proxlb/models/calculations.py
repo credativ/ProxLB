@@ -400,17 +400,106 @@ class Calculations:
         method = proxlb_data.meta.balancing.method
         mode = proxlb_data.meta.balancing.mode
 
+        return max(proxlb_data.nodes.values(), key=lambda x: Calculations.get_node_load_percent(x, method, mode))
+
+    @staticmethod
+    def get_node_load_percent(node: ProxLbData.Node, method: BalancingResource, mode: BalancingMode) -> float:
+        """
+        Returns the load of a node for the given balancing method and mode.
+
+        This is the single definition of "how loaded is this node" and is used
+        wherever nodes are compared against each other, so that the decision to
+        balance, the selection of the target node, the most loaded node check
+        and the improvement check all speak about the same value.
+
+        Args:
+            node (ProxLbData.Node): The node to get the load for.
+            method (BalancingResource): The balancing method (cpu, memory, disk).
+            mode (BalancingMode): The balancing mode (assigned, used, psi).
+        Returns:
+            float: The load of the node in percent.
+        """
         if mode == BalancingMode.Assigned:
-            return max(proxlb_data.nodes.values(), key=lambda x: x.metric(method).assigned_percent)
+            return node.metric(method).assigned_percent
 
         elif mode == BalancingMode.Used:
-            return max(proxlb_data.nodes.values(), key=lambda x: x.metric(method).used_percent)
+            return node.metric(method).used_percent
 
         elif mode == BalancingMode.Psi:
-            return max(proxlb_data.nodes.values(), key=lambda x: x.metric(method).pressure_full_spikes_percent)
+            return node.metric(method).pressure_full_spikes_percent
 
         else:
             assert_never(mode)
+
+    @staticmethod
+    def validate_balance_improvement(proxlb_data: ProxLbData, guest_name: str) -> bool:
+        """
+        Validates that relocating a guest to the planned target node actually
+        improves the balance of the cluster.
+
+        A move is accepted only when the highest load of the two involved nodes
+        after the move is lower than the load of the source node before it. The
+        source node is the most loaded node of the cluster whenever this check
+        runs, so the peak load of the cluster strictly decreases with every
+        accepted move. That rules out moves which simply hand the peak to
+        another node and let the next run hand it back.
+
+        Pressure based balancing cannot be simulated this way, because pressure
+        is not an additive resource, so the check passes in psi mode.
+
+        Args:
+            proxlb_data (ProxLbData): The data holding all content of all objects.
+            guest_name (str): The name of the guest that should be relocated.
+        Returns:
+            bool: True if the move improves the balance or cannot be evaluated.
+        """
+        method = proxlb_data.meta.balancing.method
+        mode = proxlb_data.meta.balancing.mode
+
+        if mode == BalancingMode.Psi:
+            return True
+
+        node_source = proxlb_data.guests[guest_name].node_current
+        node_target = proxlb_data.meta.balancing.balance_next_node
+
+        if node_target is None or node_target == node_source:
+            return True
+
+        if node_source not in proxlb_data.nodes or node_target not in proxlb_data.nodes:
+            return True
+
+        source = proxlb_data.nodes[node_source].metric(method)
+        target = proxlb_data.nodes[node_target].metric(method)
+
+        if not source.total or not target.total:
+            logger.debug(f"Skipping balance improvement check for guest {guest_name}: node without total {method} resources.")
+            return True
+
+        guest = proxlb_data.guests[guest_name].metric(method)
+
+        if mode == BalancingMode.Assigned:
+            delta = float(guest.total)
+            source_value = float(source.assigned)
+            target_value = float(target.assigned)
+        else:
+            delta = float(guest.used)
+            source_value = float(source.used)
+            target_value = float(target.used)
+
+        source_before_percent = source_value / source.total * 100
+        source_after_percent = (source_value - delta) / source.total * 100
+        target_after_percent = (target_value + delta) / target.total * 100
+        highest_after_percent = max(source_after_percent, target_after_percent)
+
+        if highest_after_percent < source_before_percent:
+            return True
+
+        logger.debug(
+            f"Skipping relocation of guest {guest_name} from node {node_source} to node {node_target}: "
+            f"the move does not improve the balance ({source_before_percent:.2f}% on {node_source} before, "
+            f"{highest_after_percent:.2f}% highest of both nodes after)."
+        )
+        return False
 
     @staticmethod
     def relocate_guests(proxlb_data: ProxLbData) -> None:
@@ -524,6 +613,20 @@ class Calculations:
 
                     Calculations.val_anti_affinity(proxlb_data, guest_name)
                     Calculations.val_node_relationships(proxlb_data, guest_name)
+
+                    # Only reject a move when it is driven by balanciness alone. Moves that
+                    # repair a constraint (the guest sits on a node it must leave, is pinned
+                    # elsewhere or violates an anti-affinity group) have to happen regardless
+                    # of their effect on the balance.
+                    constraint_driven = (
+                        highest_node.name != source_node
+                        or bool(proxlb_data.guests[guest_name].node_relationships)
+                        or not Calculations.validate_current_anti_affinity(proxlb_data, guest_name)
+                    )
+
+                    if not constraint_driven and not Calculations.validate_balance_improvement(proxlb_data, guest_name):
+                        continue
+
                     Calculations.update_node_resources(proxlb_data)
 
         logger.debug("Finished: relocate_guests.")

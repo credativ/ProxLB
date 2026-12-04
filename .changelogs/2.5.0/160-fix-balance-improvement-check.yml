@@ -1,0 +1,2 @@
+fixed:
+  - Only relocate a guest for balanciness reasons when the move actually lowers the peak load of the cluster. Previously a guest was moved onto the most free node even when that node ended up fuller than the source node was before, which made ProxLB migrate the same guests back and forth between runs and leave the cluster less balanced than it started. Moves that repair a constraint (pinning, anti-affinity, maintenance) are not affected. [#160]
