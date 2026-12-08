@@ -110,6 +110,8 @@ solver:
   use_reservations: True  # honour node_resource_reserve entries from the balancing section
   active_step_retries: 3  # max re-solve attempts on migration failure (active mode only)
   fallback_to_greedy: True  # fall back to greedy Balancing() when the solver cannot place VMs
+  hard_affinity: True       # hard affinity (ProxLB tags/pools and native PVE HA); False = soft/penalty
+  hard_anti_affinity: True  # hard anti-affinity (ProxLB tags/pools and native PVE HA); False = soft/penalty
   # method: cpu_smart     # optional: solver-only balancing method, overrides balancing.method
 ```
 
@@ -124,6 +126,8 @@ solver:
 | `use_reservations` | bool | `True` | When `True`, memory reservations defined in `balancing.node_resource_reserve` are applied as hard constraints in the solver (capacity is reduced by the configured GB). |
 | `active_step_retries` | int | `3` | Maximum number of re-solve attempts in active mode. After this many failures the remaining VMs are handed back to ProxLB's Balancing(). |
 | `fallback_to_greedy` | bool | `True` | In active mode, fall back to ProxLB's greedy `Balancing()` when the solver produces no plan at all (`INFEASIBLE`, or the solver run could not complete), or when active execution raises. Set to `False` to suppress the greedy pass in those two cases. Does **not** yet cover the in-flight remainder handback described under [Active mode](#active-mode). |
+| `hard_affinity` | bool | `True` | When `True` (default), affinity rules (ProxLB tags / pools and native PVE HA) are hard constraints in the solver. Set `False` for soft mode (violations incur a penalty instead of `INFEASIBLE`). Does not affect ProxLB's greedy balancer. |
+| `hard_anti_affinity` | bool | `True` | When `True` (default), anti-affinity rules (ProxLB tags / pools and native PVE HA) are hard constraints in the solver. Set `False` for soft/penalty mode. Does not affect ProxLB's greedy balancer. |
 | `method` | string | *unset* | Balancing method used by the solver. When unset, the solver uses `balancing.method`. Requires a `proxlb-solver` release newer than 0.1.1. See [Solver balancing methods](#solver-balancing-methods). |
 
 ### Solver balancing methods
