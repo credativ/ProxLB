@@ -285,6 +285,8 @@ solver:
   use_reservations: True
   active_step_retries: 3
   fallback_to_greedy: True
+  hard_affinity: True       # hard affinity (ProxLB tags/pools and native PVE HA); False = soft
+  hard_anti_affinity: True  # hard anti-affinity (ProxLB tags/pools and native PVE HA); False = soft
 ```
 
 See [docs/04_solver.md](docs/04_solver.md) for the full configuration reference, a description of the feedback loop in active mode, and instructions for generating HTML reports.

@@ -197,6 +197,11 @@ class Config(BaseModel):
         # Overrides balancing.method for the solver only; None uses balancing.method.
         method: Optional[Method] = None
         mode: Mode = Mode.Shadow
+        # Treat affinity/anti-affinity as hard constraints in the solver
+        # (ProxLB tags/pools and native PVE HA). Default True. Set False for soft
+        # (penalty) mode. Greedy balancer unchanged.
+        hard_affinity: bool = True
+        hard_anti_affinity: bool = True
         timeout_seconds: float = 30.0
         use_reservations: bool = True
 
