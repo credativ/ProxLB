@@ -415,26 +415,25 @@ class Calculations:
             if proxlb_data.meta.balancing.enforce_pinning:
                 logger.debug("Balancing of guests will be performed. Reason: enforce pinning balancing")
 
-            # Sort guests by used memory
-            # Allows processing larger guests first or smaller guests first
-            larger_first = proxlb_data.meta.balancing.balance_larger_guests_first
+            balancing = proxlb_data.meta.balancing
+            larger_first = balancing.balance_larger_guests_first
+            # Groups have no pressure metric, so PSI uses the resource's current usage.
+            assigned = balancing.mode == BalancingMode.Assigned
+            sort_by = f"{balancing.method} {'assigned' if assigned else 'used'}"
 
             if larger_first:
-                logger.debug("Larger guests will be processed first. (Sorting descending by memory used)")
+                logger.debug(f"Larger guests will be processed first. (Sorting descending by {sort_by})")
             else:
-                logger.debug("Smaller guests will be processed first. (Sorting ascending by memory used)")
+                logger.debug(f"Smaller guests will be processed first. (Sorting ascending by {sort_by})")
 
-            # Sort affinity groups by number of guests to avoid creating more migrations than needed
-            # because of affinity-groups and use afterwards memory for defining smaller/larger guests
-            sorted_guest_usage_groups = sorted(
-                proxlb_data.groups.affinity,
-                key=lambda g: (
-                    proxlb_data.groups.affinity[g].counter,
-                    -proxlb_data.groups.affinity[g].memory.used
-                    if larger_first
-                    else proxlb_data.groups.affinity[g].memory.used,
-                )
-            )
+            def group_sort_key(name: str) -> tuple[int, float]:
+                group = proxlb_data.groups.affinity[name]
+                metric = group.metric(balancing.method)
+                size = metric.total if assigned else metric.used
+                # Keep the guest count ascending to minimize migrations in either direction.
+                return group.counter, -size if larger_first else size
+
+            sorted_guest_usage_groups = sorted(proxlb_data.groups.affinity, key=group_sort_key)
 
             # Iterate over all affinity groups
             for group_name in sorted_guest_usage_groups:

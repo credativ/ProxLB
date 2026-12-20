@@ -45,6 +45,15 @@ class ProxLbData(BaseModel):
             disk: Metric
             memory: Metric
 
+            def metric(self, name: BalancingResource) -> Metric:
+                if name == BalancingResource.Cpu:
+                    return self.cpu
+                if name == BalancingResource.Disk:
+                    return self.disk
+                if name == BalancingResource.Memory:
+                    return self.memory
+                assert_never(name)
+
         class AntiAffinity(BaseModel):
             guests: list[str]
             counter: int = 1
