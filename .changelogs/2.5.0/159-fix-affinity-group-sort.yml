@@ -1,0 +1,2 @@
+fixed:
+- Sort affinity groups with the same guest count by the configured balancing resource and mode. [#159]
